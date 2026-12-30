@@ -18,7 +18,8 @@ function nodeMatchesFilter(node, query, filter) {
   if (node.type === 'repo') {
     const repo = node.status;
     if (filter === 'equal' && !repo?.isEqual) return false;
-    if (filter === 'not_equal' && repo?.isEqual) return false;
+    if (filter === 'untracked_only' && !repo?.isUntrackedOnly) return false;
+    if (filter === 'not_equal' && (repo?.isEqual || repo?.isUntrackedOnly)) return false;
     if (filter === 'out_of_git') return false;
     if (!q) return true;
     return (
@@ -30,7 +31,7 @@ function nodeMatchesFilter(node, query, filter) {
   }
 
   if (node.type === 'out_of_git') {
-    if (filter === 'equal' || filter === 'not_equal') return false;
+    if (filter === 'equal' || filter === 'untracked_only' || filter === 'not_equal') return false;
     if (!q) return true;
     return (
       node.name.toLowerCase().includes(q) ||
@@ -90,6 +91,8 @@ function TreeNode({ node, depth, selectedKey, onSelect, expanded, onToggle, quer
             color={
               node.status?.isEqual
                 ? 'var(--success)'
+                : node.status?.isUntrackedOnly
+                ? 'var(--teal)'
                 : node.status?.reasons?.includes('conflict') || node.status?.reasons?.includes('diverged')
                 ? 'var(--danger)'
                 : 'var(--warning)'
@@ -217,6 +220,20 @@ export default function SidebarTree({
             onClick={() => onFilterChange('equal')}
           >
             Equal ({summary?.equalCount ?? 0})
+          </button>
+          <button
+            className={`pill ${filter === 'untracked_only' ? 'active' : ''}`}
+            style={
+              filter === 'untracked_only'
+                ? { background: 'var(--teal-soft)', borderColor: 'rgba(20, 184, 166, 0.5)', color: 'var(--teal)' }
+                : (summary?.untrackedOnlyCount ?? 0) > 0
+                ? { borderColor: 'rgba(20, 184, 166, 0.35)', color: 'var(--teal)' }
+                : undefined
+            }
+            onClick={() => onFilterChange('untracked_only')}
+            title="All tracked files match remote; only untracked local files exist"
+          >
+            +Untracked ({summary?.untrackedOnlyCount ?? 0})
           </button>
           <button
             className={`pill ${filter === 'not_equal' ? 'active' : ''}`}

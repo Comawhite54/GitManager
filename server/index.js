@@ -18,6 +18,7 @@ import {
 } from './config.js';
 import { listDirectory } from './fileExplorer.js';
 import {
+  addToGitignore,
   cloneRepo,
   commitRepo,
   createGithubRepo,
@@ -276,6 +277,27 @@ app.post('/api/repo/unstage', async (req, res) => {
   }
 });
 
+app.post('/api/repo/ignore', async (req, res) => {
+  const check = requireAllowedPath(req, res, req.body?.path);
+  if (!check) return;
+  try {
+    const result = await addToGitignore(check.resolvedPath, req.body?.target, Boolean(req.body?.isDirectory));
+    const status = await getRepoStatus(check.resolvedPath, getSyncEntry(check.cfg, check.resolvedPath));
+    appendLog({
+      level: 'success',
+      action: 'gitignore',
+      repoPath: check.resolvedPath,
+      message: result.added
+        ? `Added "${result.pattern}" to .gitignore`
+        : `"${result.pattern}" is already in .gitignore`,
+    });
+    res.json({ ...result, status });
+  } catch (err) {
+    appendLog({ level: 'error', action: 'gitignore', repoPath: check.resolvedPath, message: 'Add to .gitignore failed', detail: err.message });
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/repo/commit', async (req, res) => {
   const check = requireAllowedPath(req, res, req.body?.path);
   if (!check) return;
@@ -500,7 +522,10 @@ app.post('/api/open-explorer', (req, res) => {
   if (!check) return;
   try {
     if (process.platform === 'win32') {
-      const child = spawn('explorer.exe', [check.resolvedPath], { detached: true, stdio: 'ignore' });
+      const args = req.body?.select === true
+        ? [`/select,${check.resolvedPath}`]
+        : [check.resolvedPath];
+      const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' });
       child.unref();
     }
     res.json({ ok: true });

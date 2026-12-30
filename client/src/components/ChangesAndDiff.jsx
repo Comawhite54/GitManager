@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, CheckCircle2, FileDiff, GitCommit, Loader2, Minus, Plus } from 'lucide-react';
+import { Check, CheckCircle2, Copy, ExternalLink, EyeOff, FileDiff, GitCommit, Loader2, Minus, Plus } from 'lucide-react';
 import { api } from '../api.js';
+import ContextMenu from './ContextMenu.jsx';
 
 function DiffViewer({ diffData, loading }) {
   if (loading) {
@@ -64,6 +65,7 @@ export default function ChangesAndDiff({ repo, initialTarget, onNotify, onRepoUp
   const [diffLoading, setDiffLoading] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [working, setWorking] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null);
 
   const stagedFiles = useMemo(
     () => (repo.files || []).filter((f) => f.isStaged),
@@ -153,6 +155,73 @@ export default function ChangesAndDiff({ repo, initialTarget, onNotify, onRepoUp
     }
   };
 
+  const handleIgnore = async (f) => {
+    setWorking(true);
+    try {
+      const isDir = f.path.endsWith('/');
+      const res = await api.ignoreItem(repo.path, f.path, isDir);
+      onRepoUpdated(res.status);
+      onNotify(
+        'success',
+        res.added
+          ? `Added "${res.pattern}" to .gitignore`
+          : `"${res.pattern}" is already in .gitignore`
+      );
+    } catch (err) {
+      onNotify('error', `Add to .gitignore failed: ${err.message}`);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const openChangeContextMenu = (e, f, staged) => {
+    e.preventDefault();
+    const base = repo.path.replace(/[\\/]+$/, '');
+    const fullPath = `${base}\\${f.path.replace(/\//g, '\\').replace(/\\+$/, '')}`;
+    const isDir = f.path.endsWith('/');
+    const items = [];
+
+    if (staged) {
+      items.push({
+        label: 'Unstage',
+        icon: <Minus size={14} color="var(--warning)" />,
+        onClick: () => handleUnstage([f.path]),
+      });
+    } else {
+      items.push({
+        label: 'Stage / Track in Git',
+        icon: <Plus size={14} color="var(--success)" />,
+        onClick: () => handleStage([f.path]),
+      });
+      if (f.isUntracked) {
+        items.push({
+          label: 'Add to .gitignore',
+          icon: <EyeOff size={14} color="var(--text-secondary)" />,
+          onClick: () => handleIgnore(f),
+        });
+      }
+    }
+
+    items.push({ divider: true });
+    items.push({
+      label: 'Open in Windows Explorer',
+      icon: <ExternalLink size={14} />,
+      onClick: () => api.openExplorer(fullPath, !isDir).catch((err) => onNotify('error', err.message)),
+    });
+    items.push({
+      label: 'Copy Path',
+      icon: <Copy size={14} />,
+      onClick: () => {
+        navigator.clipboard.writeText(f.path).then(
+          () => onNotify('info', 'Copied path'),
+          () => onNotify('error', 'Could not copy to clipboard.')
+        );
+      },
+    });
+
+    setContextMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   const statusLetter = (f, staged) => {
     if (f.isConflicted) return 'U';
     if (f.isUntracked) return '?';
@@ -188,6 +257,7 @@ export default function ChangesAndDiff({ repo, initialTarget, onNotify, onRepoUp
                     key={`s:${f.path}`}
                     className={`change-row ${active ? 'active' : ''}`}
                     onClick={() => setSelected({ file: f.path, staged: true })}
+                    onContextMenu={(e) => openChangeContextMenu(e, f, true)}
                   >
                     <span className="badge badge-info mono">{statusLetter(f, true)}</span>
                     <span className="change-path" title={f.path}>
@@ -242,6 +312,7 @@ export default function ChangesAndDiff({ repo, initialTarget, onNotify, onRepoUp
                     key={`u:${f.path}`}
                     className={`change-row ${active ? 'active' : ''}`}
                     onClick={() => setSelected({ file: f.path, staged: false })}
+                    onContextMenu={(e) => openChangeContextMenu(e, f, false)}
                   >
                     <span className={`badge ${badgeCls} mono`}>{statusLetter(f, false)}</span>
                     <span className="change-path" title={f.path}>
@@ -309,6 +380,15 @@ export default function ChangesAndDiff({ repo, initialTarget, onNotify, onRepoUp
         </div>
         <DiffViewer diffData={diffData} loading={diffLoading} />
       </div>
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 }

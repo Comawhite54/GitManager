@@ -17,8 +17,8 @@ import {
 import {
   formatFullDate,
   formatRelativeTime,
-  getDirtyCount,
   getReasonMeta,
+  getTrackedDirtyCount,
 } from '../utils.js';
 
 function RepoTable({ repos, sortBy, sortDir, onSort, onSelectRepo, onRepoAction, busyActions }) {
@@ -43,7 +43,8 @@ function RepoTable({ repos, sortBy, sortDir, onSort, onSelectRepo, onRepoAction,
         <tbody>
           {repos.map((repo) => {
             const busy = busyActions[repo.path];
-            const dirtyCount = getDirtyCount(repo);
+            const trackedDirtyCount = getTrackedDirtyCount(repo);
+            const untrackedCount = repo.counts?.untracked || 0;
             return (
               <tr key={repo.path}>
                 <td>
@@ -88,12 +89,43 @@ function RepoTable({ repos, sortBy, sortDir, onSort, onSelectRepo, onRepoAction,
                           </span>
                         </div>
                       )
+                    ) : repo.isUntrackedOnly ? (
+                      repo.lastFetchAt ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span
+                            className="badge badge-teal"
+                            title={`All tracked files match remote as of ${formatFullDate(repo.lastFetchAt)}. Only untracked local file(s) exist.`}
+                          >
+                            <CheckCircle2 size={11} /> Equal (+{untrackedCount} untracked)
+                          </span>
+                          <span className="subtext" style={{ fontFamily: 'var(--font-sans)', fontSize: 10.5 }}>
+                            Checked {formatRelativeTime(repo.lastFetchAt)}
+                          </span>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span
+                            className="badge badge-teal-dashed"
+                            title="All tracked files are clean locally, with untracked local file(s). Click Fetch to verify against GitHub."
+                          >
+                            <CheckCircle2 size={11} /> Local Clean (+{untrackedCount} untracked)
+                          </span>
+                          <span className="subtext" style={{ fontFamily: 'var(--font-sans)', fontSize: 10.5 }}>
+                            Not fetched yet
+                          </span>
+                        </div>
+                      )
                     ) : (
                       <>
                         <span className="badge badge-warning">Not Equal</span>
-                        {dirtyCount > 0 && (
-                          <span className="badge badge-warning" title="Changed/untracked files">
-                            {dirtyCount} changed
+                        {trackedDirtyCount > 0 && (
+                          <span className="badge badge-warning" title="Modified, staged, deleted, or conflicted tracked files">
+                            {trackedDirtyCount} changed
+                          </span>
+                        )}
+                        {untrackedCount > 0 && (
+                          <span className="badge badge-purple" title="Untracked (Out of Git) files inside repo">
+                            {untrackedCount} untracked
                           </span>
                         )}
                         {repo.ahead > 0 && (
@@ -107,7 +139,7 @@ function RepoTable({ repos, sortBy, sortDir, onSort, onSelectRepo, onRepoAction,
                           </span>
                         )}
                         {repo.reasons
-                          ?.filter((r) => !['modified', 'ahead', 'behind'].includes(r))
+                          ?.filter((r) => !['modified', 'untracked', 'ahead', 'behind'].includes(r))
                           .map((reason) => {
                             const meta = getReasonMeta(reason);
                             return (
@@ -226,7 +258,10 @@ export default function OverviewDashboard({
       let cmp = 0;
       if (sortBy === 'name') cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
       if (sortBy === 'branch') cmp = (a.branch || '').localeCompare(b.branch || '');
-      if (sortBy === 'status') cmp = Number(a.isEqual) - Number(b.isEqual);
+      if (sortBy === 'status') {
+        const rank = (r) => (r.isEqual ? 2 : r.isUntrackedOnly ? 1 : 0);
+        cmp = rank(a) - rank(b);
+      }
       if (sortBy === 'lastSync') {
         const ta = new Date(a.lastFetchAt || a.lastSyncAt || a.lastCommit?.date || 0).getTime();
         const tb = new Date(b.lastFetchAt || b.lastSyncAt || b.lastCommit?.date || 0).getTime();
@@ -245,7 +280,8 @@ export default function OverviewDashboard({
       list = list.filter((r) => r.path.toLowerCase().startsWith(prefix));
     }
     if (filter === 'equal') list = list.filter((r) => r.isEqual);
-    if (filter === 'not_equal') list = list.filter((r) => !r.isEqual);
+    if (filter === 'untracked_only') list = list.filter((r) => r.isUntrackedOnly);
+    if (filter === 'not_equal') list = list.filter((r) => !r.isEqual && !r.isUntrackedOnly);
     if (filter === 'out_of_git') list = [];
 
     const q = search.trim().toLowerCase();
@@ -268,7 +304,7 @@ export default function OverviewDashboard({
       const prefix = groupPath.toLowerCase();
       list = list.filter((f) => f.path.toLowerCase().startsWith(prefix));
     }
-    if (filter === 'equal' || filter === 'not_equal') return [];
+    if (filter === 'equal' || filter === 'untracked_only' || filter === 'not_equal') return [];
     const q = search.trim().toLowerCase();
     if (q) {
       list = list.filter(
@@ -343,9 +379,11 @@ export default function OverviewDashboard({
         <span>
           <strong style={{ color: 'var(--success)' }}>Equal</strong> = clean locally &amp; matches your last fetched remote
           {' · '}
+          <strong style={{ color: 'var(--teal)' }}>Equal (+Untracked)</strong> = all tracked files match remote, only untracked local file(s) exist
+          {' · '}
           <strong style={{ color: 'var(--text)' }}>Local Clean</strong> = clean locally, not fetched yet
           {' · '}
-          <strong style={{ color: 'var(--warning)' }}>Not Equal</strong> = local changes, ahead, or behind
+          <strong style={{ color: 'var(--warning)' }}>Not Equal</strong> = tracked changes, ahead, or behind
           {' · '}
           <strong style={{ color: 'var(--purple)' }}>Out of Git</strong> = not tracked by Git.
           {' '}
@@ -374,6 +412,18 @@ export default function OverviewDashboard({
             </div>
           </div>
           <div className="kpi-icon" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>
+            <CheckCircle2 size={20} />
+          </div>
+        </div>
+
+        <div className="kpi-card" onClick={() => onFilterChange('untracked_only')}>
+          <div>
+            <div className="kpi-label">Equal (+Untracked)</div>
+            <div className="kpi-value" style={{ color: 'var(--teal)' }}>
+              {summary?.untrackedOnlyCount ?? 0}
+            </div>
+          </div>
+          <div className="kpi-icon" style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}>
             <CheckCircle2 size={20} />
           </div>
         </div>

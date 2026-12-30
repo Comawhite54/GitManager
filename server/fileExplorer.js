@@ -131,7 +131,7 @@ export async function listDirectory(rootPath, subpath = '', isGitRepo = true) {
         const posix = toPosix(line);
         const remainder = relPrefix && posix.startsWith(relPrefix) ? posix.slice(relPrefix.length) : posix;
         const firstSeg = remainder.split('/')[0];
-        if (firstSeg) trackedPrefixes.add(firstSeg);
+        if (firstSeg) trackedPrefixes.add(firstSeg.toLowerCase());
       }
     } catch {
       trackedPrefixes = new Set();
@@ -161,15 +161,21 @@ export async function listDirectory(rootPath, subpath = '', isGitRepo = true) {
             status = 'ignored';
           } else {
             const agg = statusInfo.folderAgg.get(relPosix);
-            const hasTracked = trackedPrefixes?.has(dirent.name);
-            if (agg && agg !== 'ignored') {
+            const hasTracked = trackedPrefixes?.has(dirent.name.toLowerCase());
+            if (hasTracked) {
+              if (agg === 'untracked') {
+                status = 'synced_with_untracked';
+              } else if (agg && agg !== 'ignored') {
+                status = agg;
+              } else {
+                status = 'synced';
+              }
+            } else if (agg && agg !== 'ignored') {
               status = agg;
-            } else if (hasTracked) {
-              status = 'synced';
             } else if (agg === 'ignored') {
               status = 'ignored';
             } else {
-              status = 'synced';
+              status = 'untracked';
             }
           }
         } else {

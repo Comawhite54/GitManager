@@ -183,8 +183,11 @@ export async function scanRoots(config) {
         ahead: 0,
         behind: 0,
         isDirty: false,
+        hasTrackedChanges: false,
         hasUpstream: false,
+        isTrackedEqual: false,
         isEqual: false,
+        isUntrackedOnly: false,
         statusLabel: 'not_equal',
         reasons: ['error'],
         error: err.message,
@@ -205,7 +208,8 @@ export async function scanRoots(config) {
   const summary = {
     totalRepos: repos.length,
     equalCount: repos.filter((r) => r.isEqual).length,
-    notEqualCount: repos.filter((r) => !r.isEqual).length,
+    untrackedOnlyCount: repos.filter((r) => r.isUntrackedOnly).length,
+    notEqualCount: repos.filter((r) => !r.isEqual && !r.isUntrackedOnly).length,
     dirtyCount: repos.filter((r) => r.isDirty).length,
     outOfGitCount: outOfGitFolders.length,
   };

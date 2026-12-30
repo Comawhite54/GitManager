@@ -38,6 +38,7 @@ export function getStatusDotClass(repo) {
     return 'dot-danger';
   }
   if (repo.isEqual) return 'dot-success';
+  if (repo.isUntrackedOnly) return 'dot-teal';
   if (repo.isDirty || repo.ahead > 0 || repo.behind > 0) return 'dot-warning';
   return 'dot-muted';
 }
@@ -46,6 +47,8 @@ export function getReasonMeta(reason) {
   switch (reason) {
     case 'modified':
       return { label: 'Modified', className: 'badge-warning' };
+    case 'untracked':
+      return { label: 'Untracked', className: 'badge-purple' };
     case 'ahead':
       return { label: 'Ahead', className: 'badge-warning' };
     case 'behind':
@@ -67,6 +70,8 @@ export function getFileStatusMeta(status) {
   switch (status) {
     case 'synced':
       return { label: 'Synced', className: 'badge-success' };
+    case 'synced_with_untracked':
+      return { label: 'Synced (+untracked)', className: 'badge-teal' };
     case 'staged':
       return { label: 'Staged', className: 'badge-info' };
     case 'modified':
@@ -91,6 +96,16 @@ export function getDirtyCount(repo) {
   return (
     (repo.counts.modified || 0) +
     (repo.counts.untracked || 0) +
+    (repo.counts.deleted || 0) +
+    (repo.counts.staged || 0) +
+    (repo.counts.conflicted || 0)
+  );
+}
+
+export function getTrackedDirtyCount(repo) {
+  if (!repo?.counts) return 0;
+  return (
+    (repo.counts.modified || 0) +
     (repo.counts.deleted || 0) +
     (repo.counts.staged || 0) +
     (repo.counts.conflicted || 0)

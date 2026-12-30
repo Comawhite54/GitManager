@@ -233,13 +233,19 @@ export async function getRepoStatus(repoPath, syncHistoryEntry = null) {
 
   const remoteUrl = remoteRes.stdout.trim() || null;
   const { counts } = parsed;
-  const isDirty = (counts.staged + counts.modified + counts.untracked + counts.deleted + counts.conflicted) > 0;
+  const hasTrackedChanges = (counts.staged + counts.modified + counts.deleted + counts.conflicted) > 0;
+  const hasUntracked = counts.untracked > 0;
+  const isDirty = hasTrackedChanges || hasUntracked;
   const hasUpstream = Boolean(parsed.upstream);
-  const isEqual = !isDirty && hasUpstream && parsed.ahead === 0 && parsed.behind === 0;
+  const isTrackedEqual = !hasTrackedChanges && hasUpstream && parsed.ahead === 0 && parsed.behind === 0;
+  const isEqual = isTrackedEqual && !hasUntracked;
+  const isUntrackedOnly = isTrackedEqual && hasUntracked;
+  const statusLabel = isEqual ? 'equal' : isUntrackedOnly ? 'untracked_only' : 'not_equal';
 
   const reasons = [];
   if (counts.conflicted > 0) reasons.push('conflict');
-  if (isDirty) reasons.push('modified');
+  if (hasTrackedChanges) reasons.push('modified');
+  if (hasUntracked) reasons.push('untracked');
   if (!hasUpstream) {
     reasons.push('no_remote');
   } else if (parsed.ahead > 0 && parsed.behind > 0) {
@@ -277,9 +283,12 @@ export async function getRepoStatus(repoPath, syncHistoryEntry = null) {
     ahead: parsed.ahead,
     behind: parsed.behind,
     isDirty,
+    hasTrackedChanges,
     hasUpstream,
+    isTrackedEqual,
     isEqual,
-    statusLabel: isEqual ? 'equal' : 'not_equal',
+    isUntrackedOnly,
+    statusLabel,
     reasons,
     counts,
     files: parsed.files,
@@ -310,7 +319,7 @@ export async function pushRepo(repoPath) {
 
 export async function syncRepo(repoPath) {
   const status = await getRepoStatus(repoPath);
-  if (status.isDirty) {
+  if (status.hasTrackedChanges) {
     throw new Error('Working tree has uncommitted changes. Please commit or discard them before running Sync.');
   }
   if (!status.hasUpstream) {
@@ -699,6 +708,43 @@ export async function setGlobalGitIdentity({ name, email }) {
     timeout: 10000,
   });
   return { ok: true, name: cleanName, email: cleanEmail };
+}
+
+export async function addToGitignore(repoPath, relativePath, isDirectory = false) {
+  if (!relativePath || typeof relativePath !== 'string') {
+    throw new Error('Target path is required.');
+  }
+  const fullPath = path.resolve(repoPath, relativePath);
+  if (!isSubpathSafe(repoPath, fullPath) || fullPath === path.resolve(repoPath)) {
+    throw new Error('Invalid target path outside repository.');
+  }
+
+  const rawPosix = relativePath.replace(/\\/g, '/');
+  const endsWithSlash = rawPosix.endsWith('/');
+  const cleanPosix = rawPosix.replace(/^\/+|\/+$/g, '');
+  if (!cleanPosix) {
+    throw new Error('Target path cannot be empty.');
+  }
+  const pattern = isDirectory || endsWithSlash ? `${cleanPosix}/` : cleanPosix;
+
+  const gitignorePath = path.join(repoPath, '.gitignore');
+  let content = '';
+  try {
+    content = await fs.readFile(gitignorePath, 'utf8');
+  } catch {
+    content = '';
+  }
+
+  const existingLines = content.split(/\r?\n/).map((line) => line.trim());
+  const alreadyPresent = existingLines.includes(pattern) || existingLines.includes(`/${pattern}`);
+  if (alreadyPresent) {
+    return { ok: true, pattern, added: false };
+  }
+
+  const needsLeadingNewline = content.length > 0 && !content.endsWith('\n');
+  const nextContent = `${content}${needsLeadingNewline ? '\n' : ''}${pattern}\n`;
+  await fs.writeFile(gitignorePath, nextContent, 'utf8');
+  return { ok: true, pattern, added: true };
 }
 
 export async function testGithubCredentials(token) {

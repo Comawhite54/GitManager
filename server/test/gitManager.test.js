@@ -13,6 +13,7 @@ import {
 } from '../config.js';
 import { listDirectory } from '../fileExplorer.js';
 import {
+  addToGitignore,
   cloneRepo,
   commitRepo,
   fetchRepo,
@@ -145,6 +146,22 @@ describe('GitManager backend integration', () => {
     assert.equal(byName['ignored.log'], 'ignored');
     assert.equal(byName['src'], 'synced');
 
+    // Tracked folder containing an untracked file -> synced_with_untracked
+    // Purely untracked folder -> untracked
+    const tempUntrackedInSrc = path.join(repoA, 'src', 'temp-untracked.txt');
+    const extraUntrackedDir = path.join(repoA, 'extra-folder');
+    fs.writeFileSync(tempUntrackedInSrc, 'temp\n', 'utf8');
+    fs.mkdirSync(extraUntrackedDir, { recursive: true });
+    fs.writeFileSync(path.join(extraUntrackedDir, 'a.txt'), 'new\n', 'utf8');
+
+    const mixedListing = await listDirectory(repoA, '', true);
+    const mixedByName = Object.fromEntries(mixedListing.entries.map((e) => [e.name, e.status]));
+    assert.equal(mixedByName['src'], 'synced_with_untracked');
+    assert.equal(mixedByName['extra-folder'], 'untracked');
+
+    fs.rmSync(tempUntrackedInSrc, { force: true });
+    fs.rmSync(extraUntrackedDir, { recursive: true, force: true });
+
     const nonGitListing = await listDirectory(outOfGitDir, '', false);
     assert.equal(nonGitListing.entries[0].name, 'todo.txt');
     assert.equal(nonGitListing.entries[0].status, 'out_of_git');
@@ -152,6 +169,33 @@ describe('GitManager backend integration', () => {
     const status = await getRepoStatus(repoA);
     assert.equal(status.isEqual, false);
     assert.ok(status.reasons.includes('modified'));
+  });
+
+  it('classifies synced repo with only untracked files as untracked_only', async () => {
+    const cleanRepoDir = path.join(tmpRoot, 'projects', 'untracked-only-check');
+    git(path.join(tmpRoot, 'projects'), ['clone', bareRemote, 'untracked-only-check']);
+    fs.writeFileSync(path.join(cleanRepoDir, 'local-only.txt'), 'temp\n', 'utf8');
+
+    const status = await getRepoStatus(cleanRepoDir);
+    assert.equal(status.isEqual, false);
+    assert.equal(status.isTrackedEqual, true);
+    assert.equal(status.isUntrackedOnly, true);
+    assert.equal(status.statusLabel, 'untracked_only');
+    assert.ok(status.reasons.includes('untracked'));
+    assert.ok(!status.reasons.includes('modified'));
+
+    const scan = await scanRoots({
+      roots: [path.join(tmpRoot, 'projects')],
+      maxDepth: 3,
+      ignoreDirs: ['node_modules', '.git'],
+      syncHistory: {},
+    });
+    assert.equal(scan.summary.untrackedOnlyCount, 1);
+    const entry = scan.repos.find((r) => r.name === 'untracked-only-check');
+    assert.equal(entry.statusLabel, 'untracked_only');
+    assert.equal(entry.isUntrackedOnly, true);
+
+    fs.rmSync(cleanRepoDir, { recursive: true, force: true });
   });
 
   it('supports diff, stage, commit, push, fetch, pull, and sync lifecycle', async () => {
@@ -270,5 +314,26 @@ describe('GitManager backend integration', () => {
 
     clearLogs(testLogPath);
     assert.equal(readLogs({}, testLogPath, now).length, 0);
+  });
+
+  it('adds untracked items to .gitignore without duplicating entries', async () => {
+    const tempDir = path.join(repoA, '_TempIgnoreTest');
+    fs.mkdirSync(tempDir, { recursive: true });
+    fs.writeFileSync(path.join(tempDir, 'tmp.dat'), '123\n', 'utf8');
+
+    const first = await addToGitignore(repoA, '_TempIgnoreTest', true);
+    assert.equal(first.ok, true);
+    assert.equal(first.pattern, '_TempIgnoreTest/');
+    assert.equal(first.added, true);
+
+    const second = await addToGitignore(repoA, '_TempIgnoreTest', true);
+    assert.equal(second.ok, true);
+    assert.equal(second.added, false);
+
+    const listing = await listDirectory(repoA, '', true);
+    const entry = listing.entries.find((e) => e.name === '_TempIgnoreTest');
+    assert.equal(entry.status, 'ignored');
+
+    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 });

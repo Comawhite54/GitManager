@@ -1,24 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import {
   ChevronRight,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
   File,
+  FileDiff,
   Folder,
   FolderUp,
   Loader2,
+  Minus,
+  Plus,
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { formatBytes, formatRelativeTime, getFileStatusMeta } from '../utils.js';
+import ContextMenu from './ContextMenu.jsx';
 
-export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectFile, onOpenExplorer }) {
+export default function FileExplorerTab({
+  rootPath,
+  isGitRepo = true,
+  onInspectFile,
+  onOpenExplorer,
+  onRepoUpdated,
+  onNotify,
+}) {
   const [subpath, setSubpath] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showIgnored, setShowIgnored] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null);
 
   const load = async (targetSubpath) => {
     setLoading(true);
@@ -49,6 +62,115 @@ export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectF
     setSubpath(segments.slice(0, -1).join('/'));
   };
 
+  const joinFullPath = (relPosix) => {
+    const base = rootPath.replace(/[\\/]+$/, '');
+    const rel = relPosix.replace(/\//g, '\\');
+    return `${base}\\${rel}`;
+  };
+
+  const copyText = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify?.('info', `Copied ${label}`);
+    } catch {
+      onNotify?.('error', 'Could not copy to clipboard.');
+    }
+  };
+
+  const handleRowContextMenu = (e, entry) => {
+    e.preventDefault();
+    const fullPath = joinFullPath(entry.relativePath);
+    const items = [];
+
+    if (isGitRepo) {
+      if (['untracked', 'modified', 'deleted', 'synced_with_untracked', 'conflicted'].includes(entry.status)) {
+        items.push({
+          label: entry.isDirectory ? 'Stage / Track Folder in Git' : 'Stage / Track in Git',
+          icon: <Plus size={14} color="var(--success)" />,
+          onClick: async () => {
+            try {
+              const res = await api.stage(rootPath, [entry.relativePath]);
+              onRepoUpdated?.(res.status);
+              await load(subpath);
+              onNotify?.('success', `Staged "${entry.name}" — commit in Changes & Commit to finish tracking.`);
+            } catch (err) {
+              onNotify?.('error', `Stage failed: ${err.message}`);
+            }
+          },
+        });
+      }
+
+      if (entry.status === 'staged') {
+        items.push({
+          label: 'Unstage',
+          icon: <Minus size={14} color="var(--warning)" />,
+          onClick: async () => {
+            try {
+              const res = await api.unstage(rootPath, [entry.relativePath]);
+              onRepoUpdated?.(res.status);
+              await load(subpath);
+              onNotify?.('info', `Unstaged "${entry.name}"`);
+            } catch (err) {
+              onNotify?.('error', `Unstage failed: ${err.message}`);
+            }
+          },
+        });
+      }
+
+      if (entry.status === 'untracked') {
+        items.push({
+          label: 'Add to .gitignore',
+          icon: <EyeOff size={14} color="var(--text-secondary)" />,
+          onClick: async () => {
+            try {
+              const res = await api.ignoreItem(rootPath, entry.relativePath, entry.isDirectory);
+              onRepoUpdated?.(res.status);
+              await load(subpath);
+              onNotify?.(
+                'success',
+                res.added
+                  ? `Added "${res.pattern}" to .gitignore`
+                  : `"${res.pattern}" is already in .gitignore`
+              );
+            } catch (err) {
+              onNotify?.('error', `Add to .gitignore failed: ${err.message}`);
+            }
+          },
+        });
+      }
+
+      if (!entry.isDirectory && onInspectFile && ['modified', 'untracked', 'staged', 'conflicted'].includes(entry.status)) {
+        items.push({
+          label: 'View Diff',
+          icon: <FileDiff size={14} color="var(--accent)" />,
+          onClick: () => onInspectFile(entry.relativePath, entry.status === 'staged'),
+        });
+      }
+
+      if (items.length > 0) {
+        items.push({ divider: true });
+      }
+    }
+
+    items.push({
+      label: 'Open in Windows Explorer',
+      icon: <ExternalLink size={14} />,
+      onClick: () => api.openExplorer(fullPath, !entry.isDirectory).catch((err) => onNotify?.('error', err.message)),
+    });
+    items.push({
+      label: 'Copy Relative Path',
+      icon: <Copy size={14} />,
+      onClick: () => copyText(entry.relativePath, 'relative path'),
+    });
+    items.push({
+      label: 'Copy Full Path',
+      icon: <Copy size={14} />,
+      onClick: () => copyText(fullPath, 'full path'),
+    });
+
+    setContextMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   return (
     <div className="card">
       <div className="card-header">
@@ -77,6 +199,9 @@ export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectF
         </div>
 
         <div className="actions-cell">
+          <span className="help-text" style={{ marginRight: 6 }}>
+            Right-click any file or folder for actions
+          </span>
           {isGitRepo && (
             <button
               className="btn btn-sm"
@@ -150,6 +275,7 @@ export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectF
                     <tr
                       key={entry.relativePath}
                       style={{ cursor: clickable ? 'pointer' : 'default' }}
+                      onContextMenu={(e) => handleRowContextMenu(e, entry)}
                       onClick={() => {
                         if (entry.isDirectory) {
                           setSubpath(entry.relativePath);
@@ -164,7 +290,9 @@ export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectF
                             <Folder
                               size={15}
                               color={
-                                entry.status === 'untracked' || entry.status === 'out_of_git'
+                                entry.status === 'synced_with_untracked'
+                                  ? 'var(--teal)'
+                                  : entry.status === 'untracked' || entry.status === 'out_of_git'
                                   ? 'var(--purple)'
                                   : entry.status === 'modified'
                                   ? 'var(--warning)'
@@ -195,6 +323,15 @@ export default function FileExplorerTab({ rootPath, isGitRepo = true, onInspectF
             </tbody>
           </table>
         </div>
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
       )}
     </div>
   );

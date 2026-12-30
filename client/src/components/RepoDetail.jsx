@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -22,6 +22,7 @@ import {
   formatRelativeTime,
   getDirtyCount,
   getReasonMeta,
+  getTrackedDirtyCount,
 } from '../utils.js';
 import ChangesAndDiff from './ChangesAndDiff.jsx';
 import CommitHistoryTab from './CommitHistoryTab.jsx';
@@ -54,9 +55,15 @@ export default function RepoDetail({
   const [selectedDiffTarget, setSelectedDiffTarget] = useState(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
 
+  useEffect(() => {
+    setSelectedDiffTarget(null);
+  }, [repo?.path]);
+
   if (!repo) return null;
 
   const dirtyCount = getDirtyCount(repo);
+  const trackedDirtyCount = getTrackedDirtyCount(repo);
+  const untrackedCount = repo.counts?.untracked || 0;
 
   const handleOpenFileDiff = (filePath, staged = false) => {
     setSelectedDiffTarget({ file: filePath, staged });
@@ -87,12 +94,31 @@ export default function RepoDetail({
                     <CheckCircle2 size={12} /> Local Clean (Unfetched)
                   </span>
                 )
+              ) : repo.isUntrackedOnly ? (
+                repo.lastFetchAt ? (
+                  <span
+                    className="badge badge-teal"
+                    title={`All tracked files match remote as of ${formatFullDate(repo.lastFetchAt)}. Only untracked local file(s) exist.`}
+                  >
+                    <CheckCircle2 size={12} /> Equal (+{untrackedCount} untracked) · Checked {formatRelativeTime(repo.lastFetchAt)}
+                  </span>
+                ) : (
+                  <span
+                    className="badge badge-teal-dashed"
+                    title="All tracked files are clean locally, with untracked local file(s). Click Fetch to check GitHub."
+                  >
+                    <CheckCircle2 size={12} /> Local Clean (+{untrackedCount} untracked · Unfetched)
+                  </span>
+                )
               ) : (
                 <span className="badge badge-warning">Not Equal</span>
               )}
 
-              {dirtyCount > 0 && (
-                <span className="badge badge-warning">{dirtyCount} changed</span>
+              {!repo.isUntrackedOnly && trackedDirtyCount > 0 && (
+                <span className="badge badge-warning">{trackedDirtyCount} changed</span>
+              )}
+              {!repo.isUntrackedOnly && untrackedCount > 0 && (
+                <span className="badge badge-purple">{untrackedCount} untracked</span>
               )}
               {repo.ahead > 0 && (
                 <span className="badge badge-warning">
@@ -105,7 +131,7 @@ export default function RepoDetail({
                 </span>
               )}
               {repo.reasons
-                ?.filter((r) => !['modified', 'ahead', 'behind'].includes(r))
+                ?.filter((r) => !['modified', 'untracked', 'ahead', 'behind'].includes(r))
                 .map((reason) => {
                   const meta = getReasonMeta(reason);
                   return (
@@ -263,6 +289,7 @@ export default function RepoDetail({
 
       {activeTab === 'changes' && (
         <ChangesAndDiff
+          key={repo.path}
           repo={repo}
           initialTarget={selectedDiffTarget}
           onNotify={onNotify}
@@ -276,6 +303,8 @@ export default function RepoDetail({
           isGitRepo={true}
           onInspectFile={handleOpenFileDiff}
           onOpenExplorer={onOpenExplorer}
+          onRepoUpdated={onRepoUpdated}
+          onNotify={onNotify}
         />
       )}
 

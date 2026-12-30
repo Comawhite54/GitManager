@@ -15,6 +15,8 @@
 
   --success: #22c55e;
   --success-soft: rgba(34, 197, 94, 0.14);
+  --teal: #14b8a6;
+  --teal-soft: rgba(20, 184, 166, 0.16);
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.14);
   --danger: #ef4444;
@@ -56,6 +58,8 @@
 
   --success: #16a34a;
   --success-soft: rgba(22, 163, 74, 0.12);
+  --teal: #0d9488;
+  --teal-soft: rgba(13, 148, 136, 0.13);
   --warning: #d97706;
   --warning-soft: rgba(217, 119, 6, 0.12);
   --danger: #dc2626;
@@ -439,6 +443,11 @@ select {
   box-shadow: 0 0 0 2px var(--success-soft);
 }
 
+.dot-teal {
+  background: var(--teal);
+  box-shadow: 0 0 0 2px var(--teal-soft);
+}
+
 .dot-warning {
   background: var(--warning);
   box-shadow: 0 0 0 2px var(--warning-soft);
@@ -528,6 +537,17 @@ select {
 .badge-success {
   background: var(--success-soft);
   color: var(--success);
+}
+
+.badge-teal {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.badge-teal-dashed {
+  background: transparent;
+  border: 1px dashed rgba(20, 184, 166, 0.6);
+  color: var(--teal);
 }
 
 .badge-warning {
@@ -1261,4 +1281,59 @@ table.data-table tbody tr:hover {
 .github-repo-row.selected {
   background: var(--accent-soft);
   border-left: 3px solid var(--accent);
+}
+
+/* --- Context Menu --- */
+.context-menu {
+  position: fixed;
+  z-index: 1500;
+  min-width: 210px;
+  padding: 5px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.context-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.context-menu-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.context-menu-item.danger {
+  color: var(--danger);
+}
+
+.context-menu-item.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.context-menu-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 6px;
 }

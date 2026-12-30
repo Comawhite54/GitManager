@@ -48,6 +48,11 @@ export const api = {
 
   stage: (repoPath, files) => request('/api/repo/stage', { method: 'POST', body: JSON.stringify({ path: repoPath, files }) }),
   unstage: (repoPath, files) => request('/api/repo/unstage', { method: 'POST', body: JSON.stringify({ path: repoPath, files }) }),
+  ignoreItem: (repoPath, target, isDirectory = false) =>
+    request('/api/repo/ignore', {
+      method: 'POST',
+      body: JSON.stringify({ path: repoPath, target, isDirectory }),
+    }),
   commit: (repoPath, message) => request('/api/repo/commit', { method: 'POST', body: JSON.stringify({ path: repoPath, message }) }),
 
   fetchRepo: (repoPath) => request('/api/repo/fetch', { method: 'POST', body: JSON.stringify({ path: repoPath }) }),
@@ -77,5 +82,9 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  openExplorer: (folderPath) => request('/api/open-explorer', { method: 'POST', body: JSON.stringify({ path: folderPath }) }),
+  openExplorer: (folderPath, select = false) =>
+    request('/api/open-explorer', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath, select }),
+    }),
 };

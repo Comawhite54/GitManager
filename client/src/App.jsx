@@ -39,7 +39,8 @@ function computeSummary(repos, outOfGitFolders) {
   return {
     totalRepos: repos.length,
     equalCount: repos.filter((r) => r.isEqual).length,
-    notEqualCount: repos.filter((r) => !r.isEqual).length,
+    untrackedOnlyCount: repos.filter((r) => r.isUntrackedOnly).length,
+    notEqualCount: repos.filter((r) => !r.isEqual && !r.isUntrackedOnly).length,
     dirtyCount: repos.filter((r) => r.isDirty).length,
     outOfGitCount: outOfGitFolders.length,
   };
@@ -51,7 +52,7 @@ export default function App() {
     tree: [],
     repos: [],
     outOfGitFolders: [],
-    summary: { totalRepos: 0, equalCount: 0, notEqualCount: 0, dirtyCount: 0, outOfGitCount: 0 },
+    summary: { totalRepos: 0, equalCount: 0, untrackedOnlyCount: 0, notEqualCount: 0, dirtyCount: 0, outOfGitCount: 0 },
     missingRoots: [],
   });
   const [loading, setLoading] = useState(true);
