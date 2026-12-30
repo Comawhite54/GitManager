@@ -1,0 +1,21 @@
+{
+  "name": "git-manager",
+  "version": "1.0.0",
+  "description": "Local web application to manage Git repositories and visualize synced vs. out-of-git folders and files.",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "setup": "npm install && npm --prefix client install && npm --prefix client run build",
+    "test": "node --test server/test/gitManager.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

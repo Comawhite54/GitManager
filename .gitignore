@@ -1,0 +1,8 @@
+node_modules/
+client/node_modules/
+client/dist/
+config.json
+credentials.json
+logs.jsonl
+.DS_Store
+*.log
