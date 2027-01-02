@@ -38,24 +38,44 @@ export async function scanRoots(config) {
   const outOfGitFolders = [];
   const missingRoots = [];
 
-  async function walk(dirPath, depth, rootPath) {
+  async function walk(dirPath, depth, rootPath, insideRepo = false) {
     const name = path.basename(dirPath) || dirPath;
     const relativePath = path.relative(rootPath, dirPath) || '.';
 
     if (await hasGitMarker(dirPath)) {
+      const nestedChildren = [];
+      if (depth < maxDepth) {
+        let entries = [];
+        try {
+          entries = await fs.readdir(dirPath, { withFileTypes: true });
+        } catch {
+          entries = [];
+        }
+        const childDirs = entries
+          .filter((entry) => entry.isDirectory() && !ignoreSet.has(entry.name.toLowerCase()))
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+        for (const entry of childDirs) {
+          const childPath = path.join(dirPath, entry.name);
+          const childNode = await walk(childPath, depth + 1, rootPath, true);
+          if (childNode) nestedChildren.push(childNode);
+        }
+      }
+
       const node = {
         type: 'repo',
         name,
         path: path.resolve(dirPath),
         rootPath: path.resolve(rootPath),
         relativePath: relativePath === '.' ? name : relativePath,
-        children: [],
+        children: nestedChildren,
       };
       repoNodes.push(node);
       return node;
     }
 
     if (depth >= maxDepth) {
+      if (insideRepo) return null;
       const folderNode = {
         type: 'out_of_git',
         name,
@@ -87,7 +107,7 @@ export async function scanRoots(config) {
     const childNodes = [];
     for (const entry of childDirs) {
       const childPath = path.join(dirPath, entry.name);
-      const childNode = await walk(childPath, depth + 1, rootPath);
+      const childNode = await walk(childPath, depth + 1, rootPath, insideRepo);
       if (childNode) childNodes.push(childNode);
     }
 
@@ -103,6 +123,9 @@ export async function scanRoots(config) {
         children: childNodes,
       };
     }
+
+    // Inside a parent git repo, only surface folders that contain nested git repos
+    if (insideRepo) return null;
 
     // No git repos inside -> treat this folder itself as an out-of-git folder
     // and remove any deeper leaf placeholders from the flat list if depth > 0

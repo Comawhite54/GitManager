@@ -44,9 +44,13 @@ function nodeMatchesFilter(node, query, filter) {
 }
 
 function TreeNode({ node, depth, selectedKey, onSelect, expanded, onToggle, query, filter, onOpenClone }) {
-  if (!nodeMatchesFilter(node, query, filter)) return null;
+  const hasVisibleSelf = nodeMatchesFilter(node, query, filter);
+  const hasVisibleChild = node.children?.some((c) => nodeMatchesFilter(c, query, filter)) || false;
+  if (!hasVisibleSelf && !hasVisibleChild) return null;
 
   const isGroup = node.type === 'group';
+  const hasChildren = Boolean(node.children?.length > 0);
+  const isExpandable = isGroup || hasChildren;
   const isRoot = depth === 0;
   const isExpanded = Boolean(expanded[node.path]) || Boolean(query.trim()) || filter !== 'all';
   const isSelected = selectedKey === `${node.type}:${node.path}`;
@@ -72,12 +76,12 @@ function TreeNode({ node, depth, selectedKey, onSelect, expanded, onToggle, quer
         <span
           className="tree-chevron"
           onClick={(e) => {
-            if (!isGroup) return;
+            if (!isExpandable) return;
             e.stopPropagation();
             onToggle(node.path);
           }}
         >
-          {isGroup ? (isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
+          {isExpandable ? (isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
         </span>
 
         {node.type === 'group' && (
@@ -132,7 +136,7 @@ function TreeNode({ node, depth, selectedKey, onSelect, expanded, onToggle, quer
         </span>
       </div>
 
-      {isGroup && isExpanded && node.children?.length > 0 && (
+      {isExpandable && isExpanded && node.children?.length > 0 && (
         <div>
           {node.children.map((child) => (
             <TreeNode
